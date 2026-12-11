@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Игра</title>
+<link rel="stylesheet" href="src/presentation/styles.css">
+</head>
+<body>
+<!-- Точка входа. Механику и разметку под игру добавляет студия. -->
+<div id="stage"></div>
+<noscript>Для игры нужен включённый JavaScript.</noscript>
+<script type="module" src="src/presentation/app.js"></script>
+
+<!--
+  SDK GamePush. Впишите projectId и publicToken из панели управления
+  (Игра → Настройки → Установка кода → JavaScript) и раскомментируйте строку ниже.
+
+  Пока значения не вписаны, скрипт не грузится: сервер площадки не принимает
+  заглушки и отвечает ошибкой, а SDK сыпет «GamePush Timeout 2000ms exceeded»
+  в консоль. Адаптер в этом случае уходит в мок — игра запускается и играется,
+  просто сейвы локальные и рекламы нет. Это штатный режим разработки.
+
+  <script src="https://gs.eponesh.com/sdk/game-score.js?projectId=ВАШ_ID&publicToken=ВАШ_КЛЮЧ&callback=onGPInit" async></script>
+-->
+<script>
+  // Колбэк инициализации: экземпляр SDK забирает адаптер src/infrastructure/gamepush.js
+  window.onGPInit = function (gp) {
+    window.__gamePushInstance = gp;
+    if (window.__onGamePush) window.__onGamePush(gp);
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "id": "gamepush-template",
+  "name": "Каркас студии под GamePush",
+  "version": "0.0.1",
+  "orientation": "portrait",
+  "genre": "—",
+  "runtime": "vanilla-js-canvas",
+  "entry": "index.html",
+  "i18n": {
+    "en": "English",
+    "ru": "Русский"
+  },
+  "sdk": {
+    "provider": "gamepush",
+    "notes": "Сниппет GamePush вставляется в index.html: projectId и publicToken из панели управления. Adapters в src/infrastructure/gamepush.js"
+  },
+  "notes": "Чистый каркас студии под площадку GamePush: SDK только GamePush, Яндекса здесь нет. Никакой механики игры нет — её добавляет студия задачами. Копия через tools/newgame.mjs."
+}
