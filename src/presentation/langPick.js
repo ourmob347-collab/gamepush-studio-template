@@ -22,7 +22,7 @@ export const SUPPORTED = Object.freeze(['ru', 'en']);
  */
 export function normalizeLang(code) {
   const raw = String(code ?? '').toLowerCase().slice(0, 2);
-  return SUPPORTED.includes(raw) ? raw : DEFAULT_LANG === 'ru' ? 'en' : DEFAULT_LANG;
+  return SUPPORTED.includes(raw) ? raw : (SUPPORTED.includes(DEFAULT_LANG) ? DEFAULT_LANG : SUPPORTED[0]);
 }
 
 /**
@@ -31,10 +31,22 @@ export function normalizeLang(code) {
  * @returns {'ru'|'en'}
  */
 export function pickLanguage(sources = {}) {
-  const platform = normalizeLang(sources.platform);
-  if (sources.platform) return platform;          // язык площадки важнее всего остального
-  if (sources.saved) return normalizeLang(sources.saved);
-  if (sources.browser) return normalizeLang(sources.browser);
+  // Проверяем «поддерживается ли» по сырому коду: normalizeLang сам подменяет
+  // неподдерживаемое на английский, и через него проверка всегда проходила бы.
+  const isSupported = (code) => SUPPORTED.includes(String(code ?? '').toLowerCase().slice(0, 2));
+
+  // 1. Сохранённый выбор игрока — он осознаннее автоматики площадки.
+  //    Раньше язык площадки стоял первым, и игрок, выбравший английский,
+  //    получал немецкий интерфейс при смене площадки.
+  if (isSupported(sources.saved)) return normalizeLang(sources.saved);
+
+  // 2. Язык площадки — при первом запуске, когда игрок ничего не выбирал.
+  if (isSupported(sources.platform)) return normalizeLang(sources.platform);
+
+  // 3. Язык браузера.
+  if (isSupported(sources.browser)) return normalizeLang(sources.browser);
+
+  // 4. Резервный.
   return LANGS.includes(DEFAULT_LANG) ? DEFAULT_LANG : SUPPORTED[0];
 }
 

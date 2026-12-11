@@ -1,0 +1,84 @@
+/**
+ * Тесты каркаса как такового: цикл, клавиши, разблокировка звука.
+ * Эти проверки одинаковы для любой игры студии — поэтому они в шаблоне, а не в игре.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const HERE = path.resolve(import.meta.dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(HERE, rel), 'utf8');
+
+test('исключение в шаге цикла не убивает цикл', async () => {
+  // Игровая механика пишется студиями и ошибается. Каркас обязан это пережить:
+  // один плохой кадр — не повод навечно останавливать игру.
+  const src = read('src/presentation/app.js');
+  assert.match(src, /try\s*\{[\s\S]{0,200}step\(dt\)/, 'шаг цикла не обёрнут в try/catch');
+  assert.match(src, /requestAnimationFrame\(frame\)/);
+});
+
+test('в каркасе нет игровой механики чужой игры', () => {
+  // Каркас — это SDK, звук, переводы и реклама. Клавиши scan/pack/cash — это
+  // механика «Пункта выдачи», её место в игре, а не в шаблоне.
+  const keys = read('src/presentation/keys.js');
+  // ищем игровые действия как значения-строки: служебный `return` в JS — не механика
+  for (const forbidden of ['scan', 'pack', 'cash', 'coffee']) {
+    assert.ok(!keys.includes(forbidden), `keys.js содержит игровое действие «${forbidden}»`);
+  }
+  assert.ok(!/'return'|"return"/.test(keys), "keys.js содержит игровое действие «return»");
+});
+
+test('клавиши работают в любой раскладке', () => {
+  const keys = read('src/presentation/keys.js');
+  // e.key зависит от раскладки: на русской «ь» вместо «m». Привязка идёт по e.code.
+  assert.match(keys, /e\.code|KeyM|Digit/, 'клавиши привязаны к e.key — на другой раскладке не сработают');
+});
+
+test('звук поднимается по жесту и не падает без AudioContext', () => {
+  const src = read('src/presentation/app.js');
+  assert.match(src, /unlockAudio/);
+  assert.match(src, /try\s*\{[\s\S]{0,120}resume/);
+});
+
+test('game.json содержит название игры, а не заглушку', () => {
+  const meta = JSON.parse(read('game.json'));
+  assert.ok(meta.name && meta.name !== 'Игра', 'название-заглушка попадёт на страницу и в тайтл');
+});
+
+test('шлюз не теряет this при деструктуризации', async () => {
+  // const { init, save } = createPlatformGateway() — типичная ошибка:
+  // если метод опирается на this, при такой записи он падает.
+  const { createPlatformGateway } = await import('../src/infrastructure/platformGateway.js');
+  const p = createPlatformGateway();
+  const { init, save, load } = p;
+  await init();
+  await save({ best: 3 });
+  assert.equal(typeof (await load()), 'object');
+});
+
+test('в моке rewarded честен: награда не выдаётся там, где рекламы нет', async () => {
+  // Мок нужен, чтобы игру можно было проверить без сети. Но «награда получена»
+  // в моке — это обман разработчика: он решает, что реклама работает.
+  const { createPlatformGateway } = await import('../src/infrastructure/platformGateway.js');
+  const p = createPlatformGateway();
+  await p.init();
+  const got = await p.rewarded();
+  assert.equal(got, false, 'в моке награда не должна считаться полученной');
+  assert.equal(p.isMock(), true);
+});
+
+test('язык площадки не перебивает осознанный выбор игрока', async () => {
+  // Игрок выбрал английский в настройках, а площадка говорит «de»:
+  // язык площадки — источник истины при первом запуске, но сохранённый выбор
+  // игрока осознаннее автоматики. Неподдерживаемый язык площадки не должен
+  // затирать то, что игрок выбрал руками.
+  const { pickLanguage } = await import('../src/presentation/langPick.js');
+  assert.equal(pickLanguage({ platform: 'de', saved: 'en' }), 'en',
+    'площадка дала неподдерживаемый язык — обязан выиграть сохранённый выбор');
+  assert.equal(pickLanguage({ platform: 'ru', saved: 'en' }), 'en',
+    'площадка дала поддерживаемый язык, но игрок выбрал другой — увааем игрока');
+  assert.equal(pickLanguage({ platform: 'ru' }), 'ru', 'без сохранённого выбора берём площадку');
+  assert.equal(pickLanguage({ saved: 'en', browser: 'de' }), 'en');
+  assert.equal(pickLanguage({ browser: 'fr' }), 'en', 'непонятный язык браузера — резервный английский');
+});

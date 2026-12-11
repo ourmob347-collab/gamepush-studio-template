@@ -152,9 +152,18 @@ export const GamePush = {
     }
   },
 
-  /** Реклама за вознаграждение: true — награда заслужена. */
+  /**
+   * Реклама за вознаграждение: true — награда заслужена.
+   * В моке награда НЕ выдаётся: если бы мокованная реклама считалась просмотренной,
+   * разработчик проверял бы игру на обмане и не заметил, что реальной рекламы нет.
+   * Чтобы пройти путь «получил награду» в отладке, используйте ?mockreward=1.
+   */
   async showRewarded() {
-    if (this.isMock) return true; // в моке всегда «награда получена», чтобы игру можно было тестировать
+    if (this.isMock) {
+      const forced = typeof location !== 'undefined' &&
+        new URLSearchParams(location.search).get('mockreward') === '1';
+      return forced;
+    }
     try {
       await this.gameplayStop();
       const result = await gp?.ads?.showRewardAdv?.();

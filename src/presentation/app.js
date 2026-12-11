@@ -13,11 +13,16 @@ const GESTURES = ['pointerdown', 'touchstart', 'keydown'];
  * Поднимаем AudioContext при первом касании и снимаем слушатели — один раз на игру.
  */
 export function unlockAudio() {
-  Audio?.director?.resume?.();
-  // первое касание — момент поднять музыку из архива: до него браузер звук не пускает
-  Audio?.director?.init?.();
-  Audio?.director?.loadMusic?.();
   for (const g of GESTURES) window.removeEventListener(g, unlockAudio);
+  try {
+    Audio?.director?.init?.();
+    Audio?.director?.resume?.();
+    // первое касание — момент поднять музыку из архива: до него браузер звук не пускает
+    Audio?.director?.loadMusic?.();
+  } catch (e) {
+    // без AudioContext игра обязана продолжать работать молча, а не падать
+    console.warn('звук недоступен, игра продолжается без него:', e?.message ?? e);
+  }
 }
 
 function startUnlock() {
@@ -42,12 +47,22 @@ export function createLoop(step, { maxStep = 0.05 } = {}) {
   let raf = 0;
   let last = 0;
   let running = false;
+  let errors = 0;
   function frame(now) {
     if (!running) return;
+    // план кадра ставим ДО шага: исключение в механике не должно гасить игру навсегда
+    raf = requestAnimationFrame(frame);
     const dt = last ? Math.min((now - last) / 1000, maxStep) : 0;
     last = now;
-    step(dt);
-    raf = requestAnimationFrame(frame);
+    try {
+      step(dt);
+      errors = 0;
+    } catch (e) {
+      // ошибка одного кадра — не повод останавливать игру, но и молчать нельзя
+      errors++;
+      if (errors === 1 || errors % 60 === 0) console.error('ошибка в шаге цикла:', e);
+      if (errors >= 120) { running = false; console.error('цикл остановлен: 120 ошибок подряд'); }
+    }
   }
   return {
     start() { if (running) return; running = true; last = 0; raf = requestAnimationFrame(frame); },
