@@ -5,6 +5,7 @@
  * Конкретную механику добавляет студия задачами (см. src/domain/README.md).
  */
 import { Audio } from '../infrastructure/webAudio.js';
+import { createPlatformGateway } from '../infrastructure/platformGateway.js';
 
 const GESTURES = ['pointerdown', 'touchstart', 'keydown'];
 
@@ -71,12 +72,27 @@ export function createLoop(step, { maxStep = 0.05 } = {}) {
   };
 }
 
-/** Точка входа игры: платформа, звук, цикл. Дальше работу решает студия. */
-export async function boot() {
+/**
+ * Точка входа: платформа, звук, цикл.
+ * Платформа поднимается здесь и только здесь — иначе игра не знает, живой ли SDK,
+ * и молча работает на моке без облачных сейвов.
+ */
+export async function boot(onReady) {
   startUnlock();
   const stage = document.getElementById('stage');
+
+  const platform = createPlatformGateway();
+  let lang = 'en';
+  try {
+    await platform.init();
+    await platform.ready?.();       // ждём синхронизации игрока — до неё данных нет
+    lang = platform.lang ?? lang;
+  } catch (e) {
+    console.warn('платформа не поднялась, игра продолжает на моке:', e?.message ?? e);
+  }
+
   console.info('Каркас игры запущен. Механику добавляет студия задачами.');
-  return { stage };
+  return { stage, platform, lang, onReady };
 }
 
 if (typeof document !== 'undefined') {

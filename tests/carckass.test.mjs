@@ -111,3 +111,34 @@ test('реклама за вознаграждение не показывает
   const src = read('src/infrastructure/gamepush.js');
   assert.match(src, /lastInterstitial|INTERSTITIAL_GAP/, 'нет защиты от частых показов');
 });
+
+test('boot поднимает платформу и ждёт её готовности', async () => {
+  // Каркас обязан сам инициализировать SDK: если этого не делает boot(),
+  // игра получает мок и не знает, что облачных сейвов нет.
+  const src = read('src/presentation/app.js');
+  assert.match(src, /platform\.init|createPlatformGateway/, 'boot не подключает платформу');
+  // готовность площадки: либо await platform.ready(), либо вызов с ?. — оба варианта честные
+  assert.match(src, /platform\.ready|\.ready\b/, 'boot не дожидался готовности площадки');
+});
+
+test('на странице нет браузерной прокрутки', () => {
+  // Критерий площадок: прокрутки быть не должно, игра держится в рамках вьюпорта.
+  const css = read('src/presentation/styles.css');
+  assert.match(css, /overflow:\s*hidden/, 'нет overflow:hidden — на мобильных появится прокрутка');
+});
+
+test('тайтл вкладки не заглушка и совпадает с названием игры', () => {
+  const meta = JSON.parse(read('game.json'));
+  const html = read('index.html');
+  assert.ok(html.includes('<title>' + meta.name + '</title>'),
+    'тайтл должен быть названием игры, а не «Игра»');
+  assert.ok(!/name="Каркас|<title>Игра</.test(html));
+});
+
+test('язык страницы берётся из игры, а не зашит как русский', () => {
+  const html = read('index.html');
+  // Каркас идёт на зарубежные площадки: жёстко зашитый lang="ru" врёт скринридерам
+  const m = /<html lang="([^"]+)"/.exec(html);
+  assert.ok(m, 'у страницы нет lang');
+  assert.ok(m[1] !== 'ru' || JSON.parse(read('game.json')).i18n?.ru, 'lang зашит и не связан с i18n игры');
+});
