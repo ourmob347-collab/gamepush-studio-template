@@ -12,6 +12,13 @@
 
 const LOAD_TIMEOUT = 8000;
 
+/**
+ * Пауза между полноэкранными роликами. Модерация возвратит игру за слишком
+ * частый показ: требование площадок — не чаще раза в три минуты.
+ */
+const INTERSTITIAL_GAP_MS = 180_000;
+let lastInterstitial = 0;
+
 let gp = null;          // живой экземпляр SDK, null — мок
 let storageKey = 'game';
 
@@ -124,7 +131,10 @@ export const GamePush = {
     try {
       await gp?.player?.ready;   // ждём player.ready, иначе данных ещё нет
       const d = gp?.player?.data;
-      if (d && typeof d === 'object' && Object.keys(d).length) {
+      // Пустой объект — это «профиль есть, но он пуст», а не «сейва нет»:
+      // у mới зарегистрированного игрока облако отвечает {} и уходить в
+      // localStorage из-за этого зря. Отличаем «SDK ответил» от «SDK не ответил».
+      if (d && typeof d === 'object') {
         // отдаём только запрошенные поля, если список передан
         if (Array.isArray(keys) && keys.length) {
           const out = {};
@@ -138,9 +148,21 @@ export const GamePush = {
   },
 
   /* ---------- реклама ---------- */
-  /** Полноэкранная реклама. Частоту держит площадка, мы только зовём. */
+  /** Можно ли сейчас показывать полноэкранный ролик. */
+  interstitialAllowed() {
+    return Date.now() - lastInterstitial > INTERSTITIAL_GAP_MS;
+  },
+
+  /** Скрыть кнопку, если реклама недоступна или её недавно показывали. */
+  rewardedCapReached() { return !this.interstitialAllowed(); },
+
+  /**
+   * Полноэкранная реклама. Частоту держим сами: площадка не обязана это делать,
+   * а возврат модерации за частый показ — самая обидная причина потерять игру.
+   */
   async showInterstitial() {
-    if (this.isMock) return false;
+    if (this.isMock || !this.interstitialAllowed()) return false;
+    lastInterstitial = Date.now();
     try {
       await this.gameplayStop();
       const shown = await gp?.ads?.showFullscreenAdv?.();

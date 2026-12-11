@@ -19,6 +19,8 @@ export function createPlatformGateway(sdk = GamePush) {
     rewarded: () => sdk.showRewarded(),
     rewardedCapReached: () => !!sdk.rewardedCapReached?.(),
     requestReview: () => sdk.requestReview?.(),
+    showSticky: () => sdk.showSticky?.(),
+    interstitialAllowed: () => !!sdk.interstitialAllowed?.(),
     onVisibility: (fn) => sdk.onVisibility(fn),
   };
 }

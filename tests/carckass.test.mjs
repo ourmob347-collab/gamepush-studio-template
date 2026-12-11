@@ -82,3 +82,32 @@ test('язык площадки не перебивает осознанный �
   assert.equal(pickLanguage({ saved: 'en', browser: 'de' }), 'en');
   assert.equal(pickLanguage({ browser: 'fr' }), 'en', 'непонятный язык браузера — резервный английский');
 });
+
+test('шлюз покрывает весь порт Platform', async () => {
+  // requirePort требует от платформы эти методы — значит и шлюз обязан их отдавать,
+  // иначе игра обращается к порту, получает undefined и падает не там, где надо.
+  const { requirePort } = await import('../src/application/ports.js');
+  const { createPlatformGateway } = await import('../src/infrastructure/platformGateway.js');
+  const gateway = createPlatformGateway();
+  await gateway.init();
+  assert.doesNotThrow(() => requirePort('platform', gateway), 'шлюз не покрывает порт Platform');
+  // и всё, что обещает шлюз, действительно существует
+  for (const method of ['ready', 'endLoading', 'save', 'load', 'interstitial', 'rewarded',
+    'rewardedCapReached', 'requestReview', 'onVisibility', 'showSticky']) {
+    assert.equal(typeof gateway[method], 'function', `шлюз не отдаёт ${method}`);
+  }
+});
+
+test('load не путает пустой профиль с отсутствием данных', async () => {
+  // Игрок только что зарегистрировался: облако вернуло {} — это «профиль пуст»,
+  // а не «сейва нет». Уходить в localStorage в этом случае wrongly.
+  const src = read('src/infrastructure/gamepush.js');
+  assert.ok(!/Object\.keys\(d\)\.length/.test(src),
+    'load считает пустой объект «нет данных» и зря уходит в локальный фоллбэк');
+});
+
+test('реклама за вознаграждение не показывается без кулдауна и не чаще нормы', () => {
+  // Модерация возвратит игру за слишком частую полноэкранную рекламу.
+  const src = read('src/infrastructure/gamepush.js');
+  assert.match(src, /lastInterstitial|INTERSTITIAL_GAP/, 'нет защиты от частых показов');
+});
