@@ -27,7 +27,7 @@ try {
 /* 2. Чистая копия без служебных папок */
 fs.mkdirSync(DIST, { recursive: true });
 const stage = fs.mkdtempSync(path.join(DIST, 'stage-'));
-const SKIP = new Set(['tools', 'docs', 'tests', 'dist', 'node_modules', 'stage']);
+const SKIP = new Set(['tools', 'docs', 'tests', 'dist', 'node_modules', 'stage', 'AGENTS.md']);
 (function copy(dir, rel = '') {
   for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
     if (d.name.startsWith('.') || SKIP.has(d.name)) continue;
