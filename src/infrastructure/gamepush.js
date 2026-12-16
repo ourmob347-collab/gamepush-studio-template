@@ -24,7 +24,8 @@ let storageKey = 'game';
 
 /** Мок: все методы есть, реклама не показывается, данные живут в памяти. */
 function mockSdk() {
-  const memory = {};
+  const saved = loadLocal(storageKey + '.fallback', loadLocal(storageKey, {}));
+  const memory = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
   return {
     __mock: true,
     player: {
@@ -56,11 +57,12 @@ export function setStorageKey(key) { if (key) storageKey = String(key) + '.save'
 function waitForSdk() {
   return new Promise((resolve) => {
     if (typeof window === 'undefined') return resolve(null);
-    if (window.gamePush) return resolve(window.gamePush);
+    const existing = window.__gamePushInstance ?? window.gamePush;
+    if (existing) return resolve(existing);
     let done = false;
     const finish = (value) => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
     const timer = setTimeout(() => finish(null), LOAD_TIMEOUT);
-    window.onGPInit = (instance) => { gp = instance; finish(instance); };
+    window.onGPInit = (instance) => { window.__gamePushInstance = instance; finish(instance); };
     // SDK может уже прийти до нашей подписи
     if (window.gamePush) finish(window.gamePush);
   });
@@ -74,7 +76,8 @@ export const GamePush = {
   async init() {
     const forcedMock = typeof location !== 'undefined' &&
       new URLSearchParams(location.search).get('mock') === '1';
-    if (!forcedMock) {
+    if (forcedMock) gp = null;
+    else {
       try {
         gp = await waitForSdk();
       } catch {
@@ -124,7 +127,7 @@ export const GamePush = {
       await gp?.player?.set?.(data);
       await gp?.player?.sync?.();      // player.sync — обязательное подтверждение записи
     } catch { /* */ }
-    saveLocal(storageKey + '.fallback', data);
+    saveLocal(storageKey + '.fallback', gp?.__mock ? gp.player.data : data);
   },
 
   async load(keys) {
@@ -161,16 +164,16 @@ export const GamePush = {
    * а возврат модерации за частый показ — самая обидная причина потерять игру.
    */
   async showInterstitial() {
-    if (this.isMock || !this.interstitialAllowed()) return false;
+    if (this.isMock || !this.interstitialAllowed() || typeof gp?.ads?.showFullscreenAdv !== 'function') return false;
     lastInterstitial = Date.now();
     try {
       await this.gameplayStop();
-      const shown = await gp?.ads?.showFullscreenAdv?.();
-      await this.gameplayStart();
-      return shown !== false;
+      const shown = await gp.ads.showFullscreenAdv();
+      return shown === true;
     } catch {
-      await this.gameplayStart().catch(() => {});
       return false;
+    } finally {
+      this.gameplayStart();
     }
   },
 
@@ -186,13 +189,15 @@ export const GamePush = {
         new URLSearchParams(location.search).get('mockreward') === '1';
       return forced;
     }
+    if (typeof gp?.ads?.showRewardAdv !== 'function') return false;
     try {
       await this.gameplayStop();
-      const result = await gp?.ads?.showRewardAdv?.();
-      await this.gameplayStart();
-      return result?.rewarded !== false && result !== false;
+      const result = await gp.ads.showRewardAdv();
+      return result === true || result?.rewarded === true;
     } catch {
       return false;
+    } finally {
+      this.gameplayStart();
     }
   },
 

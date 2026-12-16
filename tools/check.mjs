@@ -28,7 +28,7 @@ const err = (m) => errors.push(m);
 const files = [];
 (function walk(dir, rel = '') {
   for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (d.name === '.git' || d.name === 'node_modules') continue;
+    if (d.name === '.git' || d.name === 'node_modules' || (!rel && d.name === 'dist')) continue;
     const full = path.join(dir, d.name);
     const r = rel ? `${rel}/${d.name}` : d.name;
     if (d.isDirectory()) walk(full, r);
@@ -55,7 +55,8 @@ if (!byRel.has(entry)) err(`нет точки входа ${entry}`);
 const html = textOf(entry);
 if (html && !/<canvas|<div/i.test(html)) warn('в index.html нет ни canvas, ни контейнера — проверь разметку');
 if (html && !/viewport/i.test(html)) err('в index.html нет meta viewport — мобильная вёрстка сломается');
-if (html && !/lang="ru"/i.test(html)) warn('у html нет lang="ru"');
+const lang = html.match(/<html\b[^>]*\blang=["']([^"']+)["']/i)?.[1]?.toLowerCase().split('-')[0];
+if (html && (!lang || !Object.hasOwn(meta.i18n ?? {}, lang))) warn('язык html отсутствует или не указан в game.json');
 
 /* 2. Никаких внешних ресурсов, кроме SDK */
 const ALLOWED_HOSTS = ['gs.eponesh.com', 's3.gamepush.com', 's3-eu.gamepush.com', 'gamepush.com'];
@@ -92,15 +93,15 @@ for (const f of files.filter((x) => x.rel.endsWith('.js') || x.rel.endsWith('.ht
 }
 
 /* 4. Платформа: SDK только через адаптер */
-const sdkFiles = files.filter((f) => /gamepush|yagsdk|sdk\.js$/i.test(f.rel)).map((f) => f.rel);
-if (!sdkFiles.length) err('нет адаптера SDK (src/infrastructure/gamepush.js) — нельзя работать с платформой GamePush');
+const adapterPath = 'src/infrastructure/gamepush.js';
+if (!byRel.has(adapterPath)) err('нет адаптера SDK (' + adapterPath + ') — нельзя работать с платформой GamePush');
 for (const f of files.filter((x) => x.rel.endsWith('.js') && !/yagsdk|sdk\.js$/i.test(x.rel))) {
   const src = textOf(f.rel);
   if (/YaGames|window\.YaGames/.test(src)) err(`${f.rel}: обращение к SDK в обход адаптера`);
 }
-const adapter = textOf(sdkFiles[0] ?? '');
+const adapter = textOf(adapterPath);
 if (adapter && !/showRewardedAdv|showFullscreenAdv/.test(adapter)) warn('адаптер не объявляет рекламу — проверь, нужна ли она в этой игре');
-if (adapter && !/player\?*\.set\?\(|player\.set\(|player\?*\.setData/.test(adapter)) warn('адаптер не объявляет облачные сейвы');
+if (adapter && !/player\??\.(?:set|setData)(?:\?\.)?\s*\(/.test(adapter)) warn('адаптер не объявляет облачные сейвы');
 if (adapter && !/player\?*\.sync/.test(adapter)) err('адаптер не зовёт gp.player.sync — без неё запись в облако не подтверждается');
 
 /* 5. Звук: только после жеста пользователя */
@@ -123,7 +124,7 @@ if (/showInterstitial|showRewarded/.test(mainSrc) && !/cooldown|COOLDOWN|interst
 }
 
 /* 8. Вес архива */
-const total = files.filter((f) => !f.rel.startsWith('tools/') && !f.rel.startsWith('docs/') && !f.rel.startsWith('.git')).reduce((a, f) => a + f.size, 0);
+const total = files.filter((f) => !/^(?:tools|docs|tests|stage)\//.test(f.rel) && !f.rel.startsWith('.')).reduce((a, f) => a + f.size, 0);
 const mb = total / 1024 / 1024;
 if (mb > (meta.limits?.archiveMbError ?? 20)) err(`вес игры ${mb.toFixed(2)} МБ превышает лимит`);
 else if (mb > (meta.limits?.archiveMbWarn ?? 5)) warn(`вес игры ${mb.toFixed(2)} МБ —близко к лимита, следи за ассетами`);

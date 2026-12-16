@@ -27,10 +27,10 @@ try {
 /* 2. Чистая копия без служебных папок */
 fs.mkdirSync(DIST, { recursive: true });
 const stage = fs.mkdtempSync(path.join(DIST, 'stage-'));
-const SKIP = new Set(['tools', 'docs', 'dist', '.git', 'stage']);
+const SKIP = new Set(['tools', 'docs', 'tests', 'dist', 'node_modules', 'stage']);
 (function copy(dir, rel = '') {
   for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP.has(d.name)) continue;
+    if (d.name.startsWith('.') || SKIP.has(d.name)) continue;
     const src = path.join(dir, d.name);
     const r = rel ? `${rel}/${d.name}` : d.name;
     if (d.isDirectory()) { fs.mkdirSync(path.join(stage, r), { recursive: true }); copy(src, r); }
