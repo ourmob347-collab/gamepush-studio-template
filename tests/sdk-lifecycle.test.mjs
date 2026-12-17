@@ -96,3 +96,27 @@ test('полноэкранный показ требует доступного 
   assert.equal(await game.showInterstitial(), true);
   assert.equal(await game.showInterstitial(), false);
 });
+
+test('Повтор требует подтверждения. Пустой инвентарь SDK не предлагает показ',async t=>{
+  const ads={isRewardedVideoAvailable:false, showRewardedVideo:async()=>true};
+  install(t,'window',{gamePush:{ads}});
+  const sdk=await boot();
+  assert.equal(sdk.rewardMode(),null);
+  assert.equal(await sdk.showRewarded(),false);
+  ads.isRewardedVideoAvailable=true;
+  assert.equal(sdk.rewardMode(),'live');
+  assert.equal(await sdk.showRewarded(),true);
+  ads.showRewardedVideo=async()=>({rewarded:false});
+  assert.equal(await sdk.showRewarded(),false);
+});
+
+test('Пробный показ доступен только при явном включении тестового режима',async t=>{
+  const location={search:'?mockreward=1'};
+  install(t,'location',location);
+  const sdk=await boot();
+  assert.equal(sdk.rewardMode(),null);
+  assert.equal(await sdk.showRewarded(),false);
+  location.search='?mock=1&mockreward=1';
+  assert.equal(sdk.rewardMode(),'test');
+  assert.equal(await sdk.showRewarded(),true);
+});
