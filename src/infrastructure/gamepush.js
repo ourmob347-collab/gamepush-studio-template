@@ -1,3 +1,4 @@
+import {createSaveQueue} from './saveQueue.js';
 /**
  * Инфраструктура: адаптер GamePush SDK.
  *
@@ -53,6 +54,47 @@ function saveLocal(key, val) {
 
 export function setStorageKey(key) { if (key) storageKey = String(key) + '.save'; }
 
+let queue, owner, boundPlayer, unbind, offline;
+function playerKey() {
+  const id=gp.player.id ?? gp.player.data?.id;
+  return storageKey+'.pending.'+(id==null?'guest':'id-'+encodeURIComponent(id));
+}
+function cloud() {
+  const key=playerKey();
+  if (queue && owner===key && boundPlayer===gp.player) return queue;
+  queue?.stop();
+  owner=key;
+  const player=boundPlayer=gp.player;
+  let storage;
+  try { storage=globalThis.localStorage; } catch { /* private mode */ }
+  const active=()=>player===gp.player && key===playerKey();
+  queue=createSaveQueue({key,profile:player.data,storage,active,
+    async send(fields) {
+      const result=player.set(fields);
+      if ((result?.then ? await result : result)===false || !active()) return false;
+      return player.sync();
+    },
+  });
+  return queue;
+}
+function watchSaves() {
+  unbind?.();
+  queue?.stop();
+  queue=null;
+  offline=null;
+  if (gp.__mock || typeof window==='undefined') return;
+  const flush=()=>queue?.flush();
+  const hide=()=>{ if (globalThis.document?.hidden) flush(); };
+  globalThis.document?.addEventListener?.('visibilitychange',hide);
+  window.addEventListener?.('pagehide',flush);
+  window.addEventListener?.('online',flush);
+  unbind=()=>{
+    globalThis.document?.removeEventListener?.('visibilitychange',hide);
+    window.removeEventListener?.('pagehide',flush);
+    window.removeEventListener?.('online',flush);
+  };
+}
+
 /** Ожидание, пока SDK позовёт onGPInit. Не бросает по таймауту. */
 function waitForSdk() {
   return new Promise((resolve) => {
@@ -86,6 +128,7 @@ export const GamePush = {
     }
     this.isMock = !gp;
     if (!gp) gp = mockSdk();
+    watchSaves();
     try {
       // язык площадки GamePush отдаёт в gp.data; иначе берём из браузера
       this.lang = gp?.player?.data?.lang || gp?.env?.lang ||
@@ -116,38 +159,33 @@ export const GamePush = {
   gameplayStart() { try { gp?.gameplay?.start?.(); } catch { /* */ } },
   gameplayStop() { try { gp?.gameplay?.stop?.(); } catch { /* */ } },
 
-  /* ---------- сохранение: облако, иначе локально ---------- */
-  /**
-   * Запись в облако: gp.player.set задаёт поля, gp.player.sync подтверждает изменение.
-   * Без sync данные останутся только в памяти SDK — это главная ошибка новичков,
-   * поэтому вызов стоит отдельной строкой, а не «заодно».
-   */
+  // Local checkpoint now. Cloud writes are batched by the adapter.
   async save(data) {
-    try {
-      await gp?.player?.set?.(data);
-      await gp?.player?.sync?.();      // player.sync — обязательное подтверждение записи
-    } catch { /* */ }
-    saveLocal(storageKey + '.fallback', gp?.__mock ? gp.player.data : data);
+    if (gp?.player && !gp.__mock && !offline) {
+      // Keep the legacy local snapshot for starts where the SDK is absent.
+      // Only the account-scoped patch is eligible for cloud replay.
+      if (cloud().stage(data)) saveLocal(storageKey+'.fallback',data);
+      return;
+    }
+    const snapshot=structuredClone(data);
+    if (gp?.__mock) gp.player.set(snapshot);
+    else Object.assign(offline??={},snapshot);
+    saveLocal(storageKey+'.fallback',offline??gp.player.data);
   },
 
   async load(keys) {
+    let data;
     try {
-      await gp?.player?.ready;   // ждём player.ready, иначе данных ещё нет
-      const d = gp?.player?.data;
-      // Пустой объект — это «профиль есть, но он пуст», а не «сейва нет»:
-      // у mới зарегистрированного игрока облако отвечает {} и уходить в
-      // localStorage из-за этого зря. Отличаем «SDK ответил» от «SDK не ответил».
-      if (d && typeof d === 'object') {
-        // отдаём только запрошенные поля, если список передан
-        if (Array.isArray(keys) && keys.length) {
-          const out = {};
-          for (const k of keys) if (k in d) out[k] = d[k];
-          return out;
-        }
-        return { ...d };
+      await gp?.player?.ready;
+      if (gp?.player?.data && typeof gp.player.data==='object') {
+        data=gp.__mock ? gp.player.data : cloud().read();
       }
-    } catch { /* */ }
-    return loadLocal(storageKey + '.fallback', loadLocal(storageKey, {}));
+    } catch { /* SDK unavailable. Never replay unscoped local data into a profile. */ }
+    if (!data) data=offline??=loadLocal(storageKey+'.fallback',loadLocal(storageKey,{}));
+    if (Array.isArray(keys) && keys.length) {
+      return structuredClone(Object.fromEntries(keys.filter(k=>Object.hasOwn(data,k)).map(k=>[k,data[k]])));
+    }
+    return structuredClone(data);
   },
 
   /* ---------- реклама ---------- */
